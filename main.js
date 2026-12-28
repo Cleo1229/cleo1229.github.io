@@ -19,19 +19,15 @@
     if (!still && !cv.hasAttribute('data-still')) { const loop = t => { if (seen && draw) draw(t); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
   };
   // Tilt: where "down" really is, measured on the screen. Phones only; nothing changes until a real reading arrives.
-  const tilt = { live: 0, on: false, x: 0, y: 1, A: 0, B: 0, v: 0, pull: 1, t: 0 };
+  const tilt = { live: 0, on: false, x: 0, y: 1, gx: 0, gy: 1, t: 0 };
   const sense = e => {
     if (e.beta == null || e.gamma == null) return;
     const k = Math.PI / 180, b = e.beta * k, c = e.gamma * k, gx = Math.cos(b) * Math.sin(c), gy = Math.sin(b), o = (screen.orientation?.angle ?? window.orientation ?? 0) * k;
     tilt.x = gx * Math.cos(o) + gy * Math.sin(o); tilt.y = gy * Math.cos(o) - gx * Math.sin(o); tilt.on = true;
   };
-  // The strands swing: the root follows the phone, the far end arrives later
-  const swing = now => {
+  const settle = now => {
     const dt = Math.min(.05, (now - tilt.t) / 1000 || 0); tilt.t = now; if (!tilt.on) return dt;
-    const pull = Math.hypot(tilt.x, tilt.y), turn = 2 * Math.PI;
-    tilt.live = Math.min(1, tilt.live + dt * .8); tilt.pull += (Math.min(1, pull / .6) - tilt.pull) * Math.min(1, dt * 4);
-    if (pull > .18) { let d = (Math.atan2(-tilt.x, tilt.y) - tilt.A) % turn; if (d > Math.PI) d -= turn; if (d < -Math.PI) d += turn; tilt.v += d * 38 * dt; }
-    tilt.v *= Math.exp(-7 * dt); tilt.A += tilt.v * dt; tilt.B += (tilt.A - tilt.B) * (1 - Math.exp(-3.2 * dt));
+    const k = Math.min(1, dt * 9); tilt.live = Math.min(1, tilt.live + dt * .8); tilt.gx += (tilt.x - tilt.gx) * k; tilt.gy += (tilt.y - tilt.gy) * k;
     return dt;
   };
   const rnd = s => () => (s = (s * 16807) % 2147483647) / 2147483647;
@@ -43,35 +39,41 @@
     for (let i = 0; i < n; i++) {
       const q = Math.pow(r(), 1.35), R = S * (.012 + .47 * q), P = [], m = 20 + Math.floor(r() * 36), len = H * (.1 + .62 * Math.min(1, q * 3.2)) * (.6 + r() * .8), gap = H * (.012 + .2 * q * r());
       const big = r() ** 2.2;
-      const ex = 1.25 - .3 * q;
-      for (let k = 0; k < m; k++) { const u = r(); P.push([gap + len * u ** ex, (r() - .5) * (2 + 9 * q * r()), .4 + r() ** 1.6 * (.5 + .75 * big), r() * 6.283, 1.6 + r() * 5, .35 + .65 * r(), .25 + r() ** .8 * 3.4, u]); }
-      C.push([R, r() * 6.283, .1 + r() * .09, P, (r() - .5) * H * .13 * Math.min(1, q * 4), gap, len, ex, 0]);
+      for (let k = 0; k < m; k++) P.push([gap + len * r() ** (1.25 - .3 * q), (r() - .5) * (2 + 9 * q * r()), .4 + r() ** 1.6 * (.5 + .75 * big), r() * 6.283, 1.6 + r() * 5, .35 + .65 * r(), .25 + r() ** .8 * 3.4, 0, 0, 0, 0, .7 + 2.1 * Math.random()]);  // last five: how far it has drifted, its speed, its drag
+      C.push([R, r() * 6.283, .1 + r() * .09, P, (r() - .5) * H * .13 * Math.min(1, q * 4), 0]);
     }
     // One soft dot, drawn once and reused
     const dot = document.createElement('canvas'); dot.width = dot.height = 32; const d = dot.getContext('2d'), G = d.createRadialGradient(16, 16, 0, 16, 16, 16);
     G.addColorStop(0, 'rgba(246,245,236,1)'); G.addColorStop(.42, 'rgba(246,245,236,.92)'); G.addColorStop(.62, 'rgba(246,245,236,.28)'); G.addColorStop(1, 'rgba(246,245,236,0)'); d.fillStyle = G; d.fillRect(0, 0, 32, 32);
-    const co = new Float32Array(17), si = new Float32Array(17), box = cv.parentElement, m = { x: 0, y: 0 }; let tx = 0, ty = 0;
+    const box = cv.parentElement, m = { x: 0, y: 0 }; let tx = 0, ty = 0;
     box.onpointermove = e => { const b = cv.getBoundingClientRect(); m.x = (e.clientX - b.left) / W - .5; m.y = (e.clientY - b.top) / H - .5; };
     box.onpointerleave = () => { m.x = m.y = 0; };
     // The points come out one by one, like stars: each has its own moment, flares a little, then settles
     return t => {
       const s = t / 1000, age = still ? 99 : (performance.now() - (window.dusk ||= performance.now())) / 1000; tx += (m.x * .9 - tx) * .03; ty += (m.y * .5 - ty) * .03;
-      const dt = swing(performance.now()), live = tilt.live, long = 1 + live * (tilt.pull - 1) * .55;
-      for (let i = 0; i < 17; i++) { const q = tilt.A + (tilt.B - tilt.A) * i / 16; co[i] = Math.cos(q); si[i] = Math.sin(q); }
+      // With a phone's tilt, every point is pulled the way gravity points: light ones lag, heavy ones run ahead.
+      // Whatever leaves one side comes back on the other, so the screen stays full. Held upright, they find their columns again.
+      const dt = settle(performance.now()), live = tilt.live, X = W + 16, Y = H + 16, G = H * .24 * live, gx = tilt.gx * G, gy = tilt.gy * G, lean = Math.abs(tilt.gx) / (Math.hypot(tilt.gx, tilt.gy) + .15), home = 5 * Math.max(0, 1 - lean * 2.6) ** 2;
       g.clearRect(0, 0, W, H);
       for (const c of C) {
-        const [R, a0, v, P, off, gap, len, ex] = c;
-        const a = a0 + s * v + tx + (window.heroP || 0) * .9, x = cx - R * Math.cos(a), y = Math.sin(a), far = .72 + .42 * y;
-        if (live) c[8] += Math.sign(y) * dt * live * tilt.pull * H * .16 / len;  // the points fall along their strand
-        for (const [h0, j, z, p, f, al, born, u0] of P) {
+        const [R, a0, v, P, off] = c; c[5] += dt * v * live * .8;
+        const a = a0 + s * v - c[5] + tx + (window.heroP || 0) * .9, x = cx - R * Math.cos(a), y = Math.sin(a), far = .72 + .42 * y;
+        for (const q of P) {
+          const [h, j, z, p, f, al, born] = q;
           const lit = age > 6 ? 1 : (age - born) / .9; if (lit <= 0) continue;
-          let h = h0, edge = 1;
-          if (live) { let u = (u0 + c[8]) % 1; if (u < 0) u++; h = gap + len * u ** ex; edge = 1 - live * (1 - Math.min(1, 9 * u * (1 - u))); }
-          let px = x + j * y, py = cy + off + y * h * (1 + ty) * long;
-          if (live) { const dx = px - cx, dy = py - cy, i = Math.min(16, Math.abs(dy) / H * 36 | 0); px = cx + dx * co[i] - dy * si[i]; py = cy + dx * si[i] + dy * co[i]; if (px < -6 || px > W + 6) continue; }
+          let px = x + j * y, py = cy + off + y * h * (1 + ty), edge = 1;
+          if (live) {
+            q[9] += (gx * 1.5 - q[9] * q[11] - q[7] * home) * dt; q[10] += (gy * 1.5 - q[10] * q[11]) * dt;
+            q[7] += q[9] * dt; q[8] += q[10] * dt; q[7] -= Math.round(q[7] / X) * X; q[8] -= Math.round(q[8] / Y) * Y;
+            const ax = px, ay = py; px += q[7] + 8; py += q[8] + 8; px -= Math.floor(px / X) * X + 8; py -= Math.floor(py / Y) * Y + 8;
+            if (ax < -6 || ax > W + 6 || ay < -6 || ay > H + 6) edge = live;
+          }
           if (py < -6 || py > H + 6) continue;
           const l = lit < 1 ? .2 + .8 * lit : lit < 1.6 && age < 6 ? 1 : Math.sin(s * f + p); if (l < -.25) continue;
-          const flare = lit < 1.6 && age < 6 ? Math.sin(Math.min(1, lit / 1.6) * Math.PI) : 0, k = z * (1.5 + far * 1.3) * (1 + flare * .3); g.globalAlpha = Math.min(1, edge * al * (l + .25) * .85 * Math.min(1, lit * lit) + flare * .3); g.drawImage(dot, px - k, py - k, k * 2, k * 2);
+          const flare = lit < 1.6 && age < 6 ? Math.sin(Math.min(1, lit / 1.6) * Math.PI) : 0, k = z * (1.5 + far * 1.3) * (1 + flare * .3); g.globalAlpha = Math.min(1, edge * al * (l + .25) * .85 * Math.min(1, lit * lit) + flare * .3);
+          // Each brighter point trails a short string of dimmer ones: the columns, now drawn by the direction of the fall
+          if (live && z > .72 && (age > 6 || lit > 1.6)) { const A = g.globalAlpha, w = q[9] * .06, e = q[10] * .06; for (let i = 1; i < 5; i++) { const n = k * (1 - i * .1); g.globalAlpha = A * live * (.74 - i * .13); g.drawImage(dot, px - w * i - n, py - e * i - n, n * 2, n * 2); } g.globalAlpha = A; }
+          g.drawImage(dot, px - k, py - k, k * 2, k * 2);
         }
       }
       g.globalAlpha = 1;
@@ -171,7 +173,7 @@
     root.classList.add('fx');
     const hero = document.querySelector('.hero'), stage = document.querySelector('.stage'), items = [];
     const inHero = e => hero && hero.contains(e);
-    document.querySelectorAll('h1,h2,h3').forEach(e => { if (!inHero(e)) items.push({ e, parts: split(e), big: true, dur: 800, gap: 0 }); });
+    document.querySelectorAll('h1,h2,h3').forEach(e => { if (!inHero(e) && !e.closest('footer')) items.push({ e, parts: split(e), big: true, dur: 800, gap: 0 }); });
     document.querySelectorAll('.grid p,.reel p,.tools button,.tools li,.lead,.me dl>div,.facts div,.text p,.text li,.sys').forEach(e => { if (!e.closest('h3')) items.push({ e, parts: [e], big: false, dur: 700, gap: 0 }); });
         const io = new IntersectionObserver(es => es.forEach(({ target, isIntersecting, boundingClientRect: r }) => {
       const o = items.find(x => x.e === target); if (o.t0 || o.done) return;
@@ -220,6 +222,7 @@
           name.forEach(l => { l.style.cssText = solid < 1 ? `opacity:${solid}` : ''; });
           dots(slogan, clamp((P - .62) / .22));
           nav.forEach((a, i) => { a.style.opacity = clamp((P - .5 - i * .06) / .2); a.style.pointerEvents = P < .5 ? 'none' : ''; });
+          hero.classList.toggle('past', P >= 1);
           hero.querySelector('.cue').style.opacity = 1 - clamp(P / .12);
         }
       }
