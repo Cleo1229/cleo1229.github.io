@@ -101,14 +101,18 @@
   // Android usually gives the tilt straight away. iPhone only gives it after a tap and the system's own question,
   // so the button shows up only when no reading has come in.
   const front = document.querySelector('.hero');
-  if (front && !still && window.DeviceOrientationEvent && matchMedia('(pointer:coarse)').matches) {
+  if (!still && window.DeviceOrientationEvent && matchMedia('(pointer:coarse)').matches) {
     const start = () => addEventListener('deviceorientation', sense); start();
-    if (DeviceOrientationEvent.requestPermission) setTimeout(() => {
+    const ask = () => DeviceOrientationEvent.requestPermission().then(v => v === 'granted', () => false), said = v => { try { return v ? sessionStorage.setItem('tilt', 1) : sessionStorage.getItem('tilt'); } catch {} };
+    if (DeviceOrientationEvent.requestPermission) setTimeout(async () => {
       if (tilt.on) return;
+      // Already allowed on an earlier page: pick it up again quietly, or on the next tap
+      if (said()) { if (await ask()) return start(); if (!front) return addEventListener('click', async () => { if (await ask()) start(); }, { once: true }); }
+      if (!front) return;
       const b = document.createElement('button'); b.className = 'tilt'; b.type = 'button'; b.textContent = 'Tap to tilt'; front.append(b);
       b.addEventListener('click', async () => {
-        let ok = false; try { ok = await DeviceOrientationEvent.requestPermission() === 'granted'; } catch {}
-        if (ok) start(); else b.textContent = 'No motion access';
+        const ok = await ask();
+        if (ok) { said(1); start(); } else b.textContent = 'No motion access';
         setTimeout(() => b.remove(), ok ? 0 : 1800);
       });
       addEventListener('scroll', () => b.classList.toggle('off', scrollY > innerHeight * .1), { passive: true });
@@ -130,16 +134,27 @@
         const len = H * (i ? between(.12, .32) : between(.35, .75)), big = i ? between(.6, .9) : between(.95, 1.4);
         const P = Array.from({ length: Math.round(len / between(4.5, 7)) }, () => { const u = Math.random() ** 1.5; return [u, between(-1, 1) * (.8 + u * 3), between(.6, 1.7) * big * (1 - u * .5), Math.random() * 6.3, between(1.6, 6), between(.55, 1) * (1 - u) ** .8]; });
         P.push([0, 0, 2.3 * big, 0, 1, 1]);
-        return [x0 + (i ? between(-34, 34) : 0), len, i ? between(0, 1.6) : 0, between(5, 7.5), P];
+        return [x0 / W - .5, i ? between(-34, 34) : 0, len, i ? between(0, 1.6) : 0, between(5, 7.5), P];
       });
+      // It falls towards the real down. Turn the phone mid-fall and the head swings first, the tail follows;
+      // laid flat it slows, and turning round with it slides the string sideways, near things more than far
+      const aim = () => Math.hypot(tilt.x, tilt.y) > .2 ? Math.atan2(-tilt.x, tilt.y) : A, spin0 = tilt.spin;
+      let A = 0, B = 0, V = 0, side = 0, t = 0, last = t0; if (tilt.on) A = B = aim();
       const step = now => {
-        const s = (now - t0) / 1000; let on = false; g.clearRect(0, 0, W, H);
-        for (const [x, len, late, time, P] of S) {
-          const p = (s - late) / time; if (p >= 1) continue; on = true; if (p <= 0) continue;
-          const head = -10 + (H + len + 20) * (p * .7 + p * p * .3);
+        const dt = Math.min(.05, (now - last) / 1000), s = (now - t0) / 1000; last = now; let on = false; g.clearRect(0, 0, W, H);
+        if (tilt.on) {
+          let d = (aim() - A) % 6.2832; if (d > Math.PI) d -= 6.2832; if (d < -Math.PI) d += 6.2832;
+          V = (V + d * 20 * dt) * Math.exp(-6 * dt); A += V * dt; B += (A - B) * (1 - Math.exp(-1.6 * dt)); side += ((tilt.spin - spin0) * W * .45 - side) * Math.min(1, dt * 4);
+        }
+        t += dt * (tilt.on ? Math.min(1, .25 + Math.hypot(tilt.x, tilt.y) * 1.1) : 1);
+        const cA = Math.abs(Math.cos(A)), sA = Math.abs(Math.sin(A)), wide = (W * cA + H * sA) * (1 - .9 * cA * sA), tall = H * cA + W * sA;
+        for (const [x, near, len, late, time, P] of S) {
+          const p = (t - late) / time; if (p >= 1) continue; on = true; if (p <= 0) continue;
+          const head = -10 - tall / 2 + (tall + len + 20) * (p * .7 + p * p * .3);
           for (const [u, j, z, f, w, al] of P) {
-            const y = head - u * len; if (y < -8 || y > H + 8) continue;
-            g.globalAlpha = al * (.72 + .28 * Math.sin(s * w + f)); g.drawImage(dot, x + j - z * 1.8, y - z * 1.8, z * 3.6, z * 3.6);
+            const a = A + (B - A) * u, co = Math.cos(a), si = Math.sin(a), X = x * wide + near + side + j, Y = head - u * len, px = W / 2 + X * co - Y * si, py = H / 2 + X * si + Y * co;
+            if (py < -8 || py > H + 8 || px < -8 || px > W + 8) continue;
+            g.globalAlpha = al * (.72 + .28 * Math.sin(s * w + f)); g.drawImage(dot, px - z * 1.8, py - z * 1.8, z * 3.6, z * 3.6);
           }
         }
         if (on) requestAnimationFrame(step); else next(between(7, 16));
