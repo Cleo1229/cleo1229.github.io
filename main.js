@@ -39,7 +39,7 @@
     for (let i = 0; i < n; i++) {
       const q = Math.pow(r(), 1.35), R = S * (.012 + .47 * q), P = [], m = 20 + Math.floor(r() * 36), len = H * (.1 + .62 * Math.min(1, q * 3.2)) * (.6 + r() * .8), gap = H * (.012 + .2 * q * r());
       const big = r() ** 2.2;
-      for (let k = 0; k < m; k++) P.push([gap + len * r() ** (1.25 - .3 * q), (r() - .5) * (2 + 9 * q * r()), .4 + r() ** 1.6 * (.5 + .75 * big), r() * 6.283, 1.6 + r() * 5, .35 + .65 * r(), .25 + r() ** .8 * 3.4, 0, 0, 0, 0, .7 + 2.1 * Math.random()]);  // last five: how far it has drifted, its speed, its drag
+      for (let k = 0; k < m; k++) P.push([gap + len * r() ** (1.25 - .3 * q), (r() - .5) * (2 + 9 * q * r()), .4 + r() ** 1.6 * (.5 + .75 * big), r() * 6.283, 1.6 + r() * 5, .35 + .65 * r(), .25 + r() ** .8 * 3.4, 0, 0, 0, 0, .35 + 1.5 * Math.random(), .1 + 1.15 * Math.random() ** 2.8]);  // last six: how far it has drifted, its speed, how quickly it answers, its own pace (most are slow, a few run)
       C.push([R, r() * 6.283, .1 + r() * .09, P, (r() - .5) * H * .13 * Math.min(1, q * 4), 0]);
     }
     // One soft dot, drawn once and reused
@@ -53,7 +53,7 @@
       const s = t / 1000, age = still ? 99 : (performance.now() - (window.dusk ||= performance.now())) / 1000; tx += (m.x * .9 - tx) * .03; ty += (m.y * .5 - ty) * .03;
       // With a phone's tilt, every point is pulled the way gravity points: light ones lag, heavy ones run ahead.
       // Whatever leaves one side comes back on the other, so the screen stays full. Held upright, they find their columns again.
-      const dt = settle(performance.now()), live = tilt.live, X = W + 16, Y = H + 16, G = H * .24 * live, gx = tilt.gx * G, gy = tilt.gy * G, lean = Math.abs(tilt.gx) / (Math.hypot(tilt.gx, tilt.gy) + .15), home = 5 * Math.max(0, 1 - lean * 2.6) ** 2;
+      const dt = settle(performance.now()), live = tilt.live, X = W + 16, Y = H + 16, G = H * .17 * live, gx = tilt.gx * G, gy = tilt.gy * G, lean = Math.abs(tilt.gx) / (Math.hypot(tilt.gx, tilt.gy) + .15), home = 5 * Math.max(0, 1 - lean * 2.6) ** 2;
       g.clearRect(0, 0, W, H);
       for (const c of C) {
         const [R, a0, v, P, off] = c; c[5] += dt * v * live * .8;
@@ -63,7 +63,10 @@
           const lit = age > 6 ? 1 : (age - born) / .9; if (lit <= 0) continue;
           let px = x + j * y, py = cy + off + y * h * (1 + ty), edge = 1;
           if (live) {
-            q[9] += (gx * 1.5 - q[9] * q[11] - q[7] * home) * dt; q[10] += (gy * 1.5 - q[10] * q[11]) * dt;
+            // Slow noise over the screen: currents that hurry, linger and wander sideways
+            const u = (px + q[7]) / H, w = (py + q[8]) / H, n1 = Math.sin(u * 6.1 + s * .21 + 2.2 * Math.sin(w * 3.7 - s * .13 + p * .6)), n2 = Math.sin(w * 7.3 - s * .17 + 2 * Math.sin(u * 4.9 + s * .11) + p * .7);
+            const pace = q[12] * (1 + .7 * n1), side = q[12] * .24 * n2 + .05 * n2, air = H * .008 * live;
+            q[9] += ((gx * pace - gy * side + air * n2 - q[9]) * q[11] - q[7] * home) * dt; q[10] += ((gy * pace + gx * side + air * n1 - q[10]) * q[11]) * dt;
             q[7] += q[9] * dt; q[8] += q[10] * dt; q[7] -= Math.round(q[7] / X) * X; q[8] -= Math.round(q[8] / Y) * Y;
             const ax = px, ay = py; px += q[7] + 8; py += q[8] + 8; px -= Math.floor(px / X) * X + 8; py -= Math.floor(py / Y) * Y + 8;
             if (ax < -6 || ax > W + 6 || ay < -6 || ay > H + 6) edge = live;
@@ -72,7 +75,7 @@
           const l = lit < 1 ? .2 + .8 * lit : lit < 1.6 && age < 6 ? 1 : Math.sin(s * f + p); if (l < -.25) continue;
           const flare = lit < 1.6 && age < 6 ? Math.sin(Math.min(1, lit / 1.6) * Math.PI) : 0, k = z * (1.5 + far * 1.3) * (1 + flare * .3); g.globalAlpha = Math.min(1, edge * al * (l + .25) * .85 * Math.min(1, lit * lit) + flare * .3);
           // Each brighter point trails a short string of dimmer ones: the columns, now drawn by the direction of the fall
-          if (live && z > .72 && (age > 6 || lit > 1.6)) { const A = g.globalAlpha, w = q[9] * .06, e = q[10] * .06; for (let i = 1; i < 5; i++) { const n = k * (1 - i * .1); g.globalAlpha = A * live * (.74 - i * .13); g.drawImage(dot, px - w * i - n, py - e * i - n, n * 2, n * 2); } g.globalAlpha = A; }
+          if (live && z > .72 && (age > 6 || lit > 1.6)) { const A = g.globalAlpha, sp = Math.hypot(q[9], q[10]) + .01, step = Math.min(8, 2.6 + sp * .1) / sp * Math.min(1, sp / 9), w = q[9] * step, e = q[10] * step; for (let i = 1; i < 5; i++) { const n = k * (1 - i * .1); g.globalAlpha = A * live * (.74 - i * .13); g.drawImage(dot, px - w * i - n, py - e * i - n, n * 2, n * 2); } g.globalAlpha = A; }
           g.drawImage(dot, px - k, py - k, k * 2, k * 2);
         }
       }
