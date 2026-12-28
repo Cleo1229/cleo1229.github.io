@@ -115,6 +115,40 @@
     }, 1200);
   }
 
+  // Now and then a string of the same points falls past, behind the text and pictures, one at a time
+  if (!still) {
+    const cv = document.createElement('canvas'), g = cv.getContext('2d'), dot = document.createElement('canvas'); cv.className = 'falling'; cv.ariaHidden = true; document.body.prepend(cv);
+    dot.width = dot.height = 32; const d = dot.getContext('2d'), G = d.createRadialGradient(16, 16, 0, 16, 16, 16);
+    G.addColorStop(0, 'rgba(246,245,236,1)'); G.addColorStop(.42, 'rgba(246,245,236,.92)'); G.addColorStop(.62, 'rgba(246,245,236,.28)'); G.addColorStop(1, 'rgba(246,245,236,0)'); d.fillStyle = G; d.fillRect(0, 0, 32, 32);
+    const stage = document.querySelector('.stage'), between = (a, b) => a + Math.random() * (b - a), next = s => setTimeout(fall, s * 1000);
+    const fall = () => {
+      if (document.hidden || (stage && stage.getBoundingClientRect().bottom > innerHeight * .5)) return next(2);  // the opening has its own
+      const W = innerWidth, H = innerHeight, q = Math.min(devicePixelRatio || 1, 2); cv.width = W * q; cv.height = H * q; g.setTransform(q, 0, 0, q, 0, 0);
+      // One string, sometimes with one or two shorter ones beside it, each with its own length, weight and pace
+      const x0 = W * between(.05, .95), t0 = performance.now(), n = [1, 1, 2, 3][Math.random() * 4 | 0];
+      const S = Array.from({ length: n }, (_, i) => {
+        const len = H * (i ? between(.12, .32) : between(.35, .75)), big = i ? between(.6, .9) : between(.95, 1.4);
+        const P = Array.from({ length: Math.round(len / between(4.5, 7)) }, () => { const u = Math.random() ** 1.5; return [u, between(-1, 1) * (.8 + u * 3), between(.6, 1.7) * big * (1 - u * .5), Math.random() * 6.3, between(1.6, 6), between(.55, 1) * (1 - u) ** .8]; });
+        P.push([0, 0, 2.3 * big, 0, 1, 1]);
+        return [x0 + (i ? between(-34, 34) : 0), len, i ? between(0, 1.6) : 0, between(5, 7.5), P];
+      });
+      const step = now => {
+        const s = (now - t0) / 1000; let on = false; g.clearRect(0, 0, W, H);
+        for (const [x, len, late, time, P] of S) {
+          const p = (s - late) / time; if (p >= 1) continue; on = true; if (p <= 0) continue;
+          const head = -10 + (H + len + 20) * (p * .7 + p * p * .3);
+          for (const [u, j, z, f, w, al] of P) {
+            const y = head - u * len; if (y < -8 || y > H + 8) continue;
+            g.globalAlpha = al * (.72 + .28 * Math.sin(s * w + f)); g.drawImage(dot, x + j - z * 1.8, y - z * 1.8, z * 3.6, z * 3.6);
+          }
+        }
+        if (on) requestAnimationFrame(step); else next(between(7, 16));
+      };
+      requestAnimationFrame(step);
+    };
+    next(2.5);
+  }
+
   // Tools: pick one to light up the works it was used in
   const pick = b => {
     const on = b.dataset.w.split(' ');
